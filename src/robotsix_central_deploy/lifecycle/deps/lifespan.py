@@ -905,6 +905,7 @@ async def _teardown(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """FastAPI lifespan hook: run startup initialization (config, settings, component registry, background tasks) in sequence, then tear down cleanly on shutdown."""
     await _init_config(app)
     await _init_settings(app)
     await _init_background_tasks(app)
