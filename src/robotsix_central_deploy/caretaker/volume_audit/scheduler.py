@@ -317,6 +317,12 @@ class VolumeAuditScheduler:
     # ------------------------------------------------------------------
 
     def get_audit_response(self) -> VolumeAuditResponse:
+        """Return the latest volume-audit snapshot for the GET /volumes/audit endpoint, sourced from cached in-memory scan state (does not re-measure).
+
+        Returns:
+            The ``VolumeAuditResponse`` for the last completed scan (callers must
+            invoke ``run_once`` first to trigger a new measurement).
+        """
         return VolumeAuditResponse(
             enabled=True,
             last_scan_at=self._last_scan_at,
