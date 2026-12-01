@@ -37,3 +37,11 @@ updates:
       docker-images:
         patterns:
           - "*"
+    # The python base image is digest-pinned via the BASE_DIGEST ARG in
+    # Dockerfile; Dependabot's docker updater cannot resolve an
+    # ARG-referenced digest, so it fails the entire run with `unknown_error`
+    # on python each month (e.g. run 46696339536) after raising the uv image
+    # PR. Base-digest bumps are handled via dedicated tickets; ignore python
+    # here so the uv image keeps getting its automatic update PRs.
+    ignore:
+      - dependency-name: python
