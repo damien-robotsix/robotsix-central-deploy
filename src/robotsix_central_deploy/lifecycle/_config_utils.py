@@ -193,6 +193,239 @@ class _SchemaWalker:
         return result
 
 
+class _SchemaVisitor:
+    """Operation-parameterized leaf handler for ``_SchemaWalker``.
+
+    One visitor serves every walk operation in this module; *op* selects
+    the operation's leaf bodies (``secret`` / ``scalar`` / ``array`` /
+    ``unknown``), so a new walk operation no longer means copy-pasting a
+    whole ``_Visitor`` class.  ``prefer_existing_for_unset`` configures the
+    merge operations (JSON-schema and legacy flat).
+
+    Value dicts unpack per operation:
+
+    - ``strip`` / ``mask`` — ``(values,)``: a single value dict
+    - ``merge`` / ``flat`` — ``(existing, submitted)``
+    - ``restore`` — ``(restored, current)``
+
+    The array-of-objects recursion that used to be re-implemented verbatim
+    inside every visitor lives here exactly once: ``_walk_object_items``
+    maps a single list item-by-item and ``_merge_object_items``
+    index-merges a submitted list against the matching existing items
+    (shared by merge, flat and restore — replacing ``_merge_config_flat``'s
+    hand-rolled ``_recursive`` loop).
+    """
+
+    def __init__(self, op: str, *, prefer_existing_for_unset: bool = False) -> None:
+        self._op = op
+        self._prefer_existing = prefer_existing_for_unset
+
+    @staticmethod
+    def _walk_object_items(
+        items_schema: dict[str, Any], values: list[Any], walk: Any
+    ) -> list[Any]:
+        """Map *values* item-by-item through *walk*, keeping non-dicts as-is."""
+        return [
+            walk(items_schema, item) if isinstance(item, dict) else item
+            for item in values
+        ]
+
+    @staticmethod
+    def _merge_object_items(
+        items_schema: dict[str, Any],
+        submitted_list: list[Any],
+        existing_list: list[Any],
+        walk: Any,
+    ) -> list[Any]:
+        """Index-merge *submitted_list* over *existing_list* item by item.
+
+        Each submitted dict is merged through *walk* against the
+        corresponding existing item (``{}`` when the existing list is
+        shorter); non-dict submitted entries pass through untouched.
+        """
+        merged_items: list[Any] = []
+        for i, sitem in enumerate(submitted_list):
+            if isinstance(sitem, dict):
+                eitem = (
+                    existing_list[i]
+                    if i < len(existing_list) and isinstance(existing_list[i], dict)
+                    else {}
+                )
+                merged_items.append(walk(items_schema, eitem, sitem))
+            else:
+                merged_items.append(sitem)
+        return merged_items
+
+    def secret(
+        self,
+        key: str,
+        resolved: dict[str, Any],
+        value_dicts: tuple[dict[str, Any], ...],
+        walk: Any,
+    ) -> Any:
+        """Leaf body for secret-typed properties."""
+        if self._op == "strip":
+            return _SchemaWalker.SKIP  # drop secret leaves — operator supplies them
+        if self._op == "mask":
+            (i_current,) = value_dicts
+            cval = i_current.get(key)
+            if isinstance(cval, str) and cval and cval != "***":
+                return "***"
+            return ""
+        if self._op == "restore":
+            (i_restored, i_current) = value_dicts
+            if key in i_current:
+                return i_current[key]
+            if key in i_restored:
+                return i_restored[key]
+            return _SchemaWalker.SKIP
+        # merge / flat — secrets always keep existing when unset: an
+        # omitted, blank, or sentinel ("***") value means "keep existing".
+        # Only an explicitly supplied non-empty, non-sentinel value
+        # overwrites the stored secret.
+        (i_existing, i_submitted) = value_dicts
+        sub_val = i_submitted.get(key)
+        if sub_val and sub_val != "***":
+            return str(sub_val)
+        if key in i_existing:
+            return i_existing[key]
+        return ""
+
+    def scalar(
+        self,
+        key: str,
+        resolved: dict[str, Any],
+        value_dicts: tuple[dict[str, Any], ...],
+        walk: Any,
+    ) -> Any:
+        """Leaf body for scalar (non-secret, non-object) properties."""
+        if self._op == "strip":
+            (i_values,) = value_dicts
+            return i_values.get(key, _SchemaWalker.SKIP)
+        if self._op == "mask":
+            (i_current,) = value_dicts
+            return i_current.get(key, "")
+        if self._op == "restore":
+            (i_restored, _i_current) = value_dicts
+            if key in i_restored:
+                return i_restored[key]
+            return _SchemaWalker.SKIP
+        (i_existing, i_submitted) = value_dicts
+        if self._op == "flat":
+            # Legacy flat templates: submitted wins verbatim, then
+            # prefer-existing, then the template leaf value (carried in the
+            # synthesised schema's ``default``).
+            if key in i_submitted:
+                return i_submitted[key]
+            if self._prefer_existing and key in i_existing:
+                return i_existing[key]
+            return resolved.get("default", _SchemaWalker.SKIP)
+        sub_val = i_submitted.get(key)
+        if key in i_submitted and sub_val is None:
+            # The form submits null for a field left empty (e.g. a cleared
+            # number input on a nullable field).  Treat it like an absent
+            # key instead of feeding None to type coercion, which would 422
+            # the whole save.
+            if self._prefer_existing and key in i_existing:
+                return i_existing[key]
+            if "default" in resolved:
+                return resolved["default"]
+            return None
+        if key in i_submitted:
+            return _coerce_by_schema(resolved, sub_val)
+        if self._prefer_existing and key in i_existing:
+            return i_existing[key]
+        if "default" in resolved:
+            return resolved["default"]
+        return ""
+
+    def array(
+        self,
+        key: str,
+        resolved: dict[str, Any],
+        resolved_items: dict[str, Any] | None,
+        value_dicts: tuple[dict[str, Any], ...],
+        walk: Any,
+    ) -> Any:
+        """Leaf body for array-typed properties.
+
+        The array-of-objects branch is the recursion that used to be
+        re-implemented in every visitor; it now delegates to the shared
+        ``_walk_object_items`` / ``_merge_object_items`` helpers above.
+        """
+        if self._op in ("strip", "mask"):
+            (i_values,) = value_dicts
+            val = i_values.get(key)
+            if not isinstance(val, list):
+                return [] if self._op == "mask" and key not in i_values else val
+            if (
+                isinstance(resolved_items, dict)
+                and resolved_items.get("type") == "object"
+            ):
+                return self._walk_object_items(resolved_items, val, walk)
+            return val
+        if self._op == "restore":
+            (i_restored, i_current) = value_dicts
+            r_list = i_restored.get(key)
+            c_list = i_current.get(key)
+            if (
+                isinstance(resolved_items, dict)
+                and resolved_items.get("type") == "object"
+                and isinstance(r_list, list)
+                and isinstance(c_list, list)
+            ):
+                n = min(len(r_list), len(c_list))
+                merged_items: list[Any] = []
+                for i in range(n):
+                    if isinstance(r_list[i], dict) and isinstance(c_list[i], dict):
+                        merged_items.append(walk(resolved_items, r_list[i], c_list[i]))
+                    else:
+                        merged_items.append(r_list[i])
+                # Preserve extra items from restored that extend beyond
+                # current (the original in-place mutation left the tail of
+                # r_list untouched).
+                merged_items.extend(r_list[n:])
+                return merged_items
+            if key in i_restored:
+                return i_restored[key]
+            return _SchemaWalker.SKIP
+        # merge / flat
+        (i_existing, i_submitted) = value_dicts
+        if (
+            isinstance(resolved_items, dict)
+            and resolved_items.get("type") == "object"
+            and isinstance(i_submitted.get(key), list)
+        ):
+            # Merge array-of-objects: iterate submitted items, merge each
+            # against the corresponding existing item.
+            submitted_list = i_submitted[key]
+            existing_list: list[dict[str, Any]] = (
+                i_existing[key] if isinstance(i_existing.get(key), list) else []
+            )
+            return self._merge_object_items(
+                resolved_items, submitted_list, existing_list, walk
+            )
+        if key in i_submitted:
+            return i_submitted[key]
+        if self._prefer_existing and key in i_existing:
+            return i_existing[key]
+        if self._op == "flat":
+            return resolved.get("default", [])
+        return i_existing.get(key, [])
+
+    def unknown(
+        self,
+        key: str,
+        value_dicts: tuple[dict[str, Any], ...],
+    ) -> Any:
+        """Leaf body for keys present in the values but absent from the schema."""
+        if self._op == "strip":
+            # Preserve any key in values that is not recognised by the schema.
+            (i_values,) = value_dicts
+            return i_values[key]
+        return _SchemaWalker.SKIP
+
+
 def _strip_secret_values(
     schema: dict[str, Any] | None, values: dict[str, Any]
 ) -> dict[str, Any]:
@@ -210,58 +443,7 @@ def _strip_secret_values(
     if not schema or not _is_json_schema(schema) or not isinstance(values, dict):
         return values if isinstance(values, dict) else {}
 
-    class _Visitor:
-        def secret(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            return _SchemaWalker.SKIP  # drop secret leaves — operator supplies them
-
-        def scalar(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_values,) = value_dicts
-            return i_values.get(key, _SchemaWalker.SKIP)
-
-        def array(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            resolved_items: dict[str, Any] | None,
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_values,) = value_dicts
-            val = i_values.get(key)
-            if not isinstance(val, list):
-                return val
-            if (
-                isinstance(resolved_items, dict)
-                and resolved_items.get("type") == "object"
-            ):
-                return [
-                    walk(resolved_items, item) if isinstance(item, dict) else item
-                    for item in val
-                ]
-            return val
-
-        def unknown(
-            self,
-            key: str,
-            value_dicts: tuple[dict[str, Any], ...],
-        ) -> Any:
-            # Preserve any key in values that is not recognised by the schema.
-            (i_values,) = value_dicts
-            return i_values[key]
-
-    return _SchemaWalker(schema, _Visitor()).walk(schema, values)
+    return _SchemaWalker(schema, _SchemaVisitor("strip")).walk(schema, values)
 
 
 def _resolve_ref(prop: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
@@ -377,52 +559,7 @@ def _mask_secrets_json_schema(
     schema: dict[str, Any], current: dict[str, Any]
 ) -> dict[str, Any]:
 
-    class _Visitor:
-        def secret(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_current,) = value_dicts
-            cval = i_current.get(key)
-            if isinstance(cval, str) and cval and cval != "***":
-                return "***"
-            return ""
-
-        def scalar(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_current,) = value_dicts
-            return i_current.get(key, "")
-
-        def array(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            resolved_items: dict[str, Any] | None,
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_current,) = value_dicts
-            cval = i_current.get(key)
-            if (
-                isinstance(cval, list)
-                and isinstance(resolved_items, dict)
-                and resolved_items.get("type") == "object"
-            ):
-                return [
-                    walk(resolved_items, item) if isinstance(item, dict) else item
-                    for item in cval
-                ]
-            return cval if key in i_current else []
-
-    return _SchemaWalker(schema, _Visitor()).walk(schema, current)
+    return _SchemaWalker(schema, _SchemaVisitor("mask")).walk(schema, current)
 
 
 def config_document_from_template(template: dict[str, Any]) -> dict[str, Any]:
@@ -484,93 +621,42 @@ def _merge_config_json_schema(
     prefer_existing_for_unset: bool = False,
 ) -> dict[str, Any]:
 
-    class _Visitor:
-        def secret(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_existing, i_submitted) = value_dicts
-            # Secrets always keep existing when unset — an omitted, blank,
-            # or sentinel ("***") value means "keep existing".  Only an
-            # explicitly supplied non-empty, non-sentinel value overwrites
-            # the stored secret.
-            sub_val = i_submitted.get(key)
-            if sub_val and sub_val != "***":
-                return str(sub_val)
-            if key in i_existing:
-                return i_existing[key]
-            return ""
+    return _SchemaWalker(
+        schema,
+        _SchemaVisitor("merge", prefer_existing_for_unset=prefer_existing_for_unset),
+    ).walk(schema, existing, submitted)
 
-        def array(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            resolved_items: dict[str, Any] | None,
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_existing, i_submitted) = value_dicts
-            if (
-                isinstance(resolved_items, dict)
-                and resolved_items.get("type") == "object"
-                and isinstance(i_submitted.get(key), list)
-            ):
-                # Merge array-of-objects: iterate submitted items, merge
-                # each against the corresponding existing item.
-                submitted_list = i_submitted[key]
-                existing_list: list[dict[str, Any]] = (
-                    i_existing[key] if isinstance(i_existing.get(key), list) else []
-                )
-                merged_items: list[dict[str, Any]] = []
-                for i, sitem in enumerate(submitted_list):
-                    if isinstance(sitem, dict):
-                        eitem = (
-                            existing_list[i]
-                            if i < len(existing_list)
-                            and isinstance(existing_list[i], dict)
-                            else {}
-                        )
-                        merged_items.append(walk(resolved_items, eitem, sitem))
-                    else:
-                        merged_items.append(sitem)
-                return merged_items
-            if key in i_submitted:
-                return i_submitted[key]
-            if prefer_existing_for_unset and key in i_existing:
-                return i_existing[key]
-            return i_existing.get(key, [])
 
-        def scalar(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_existing, i_submitted) = value_dicts
-            sub_val = i_submitted.get(key)
-            if key in i_submitted and sub_val is None:
-                # The form submits null for a field left empty (e.g. a
-                # cleared number input on a nullable field).  Treat it like
-                # an absent key instead of feeding None to type coercion,
-                # which would 422 the whole save.
-                if prefer_existing_for_unset and key in i_existing:
-                    return i_existing[key]
-                if "default" in resolved:
-                    return resolved["default"]
-                return None
-            if key in i_submitted:
-                return _coerce_by_schema(resolved, sub_val)
-            if prefer_existing_for_unset and key in i_existing:
-                return i_existing[key]
-            if "default" in resolved:
-                return resolved["default"]
-            return ""
+def _flat_template_schema(template: dict[str, Any]) -> dict[str, Any]:
+    """Synthesise a JSON-Schema-shaped dict from a legacy flat template.
 
-    return _SchemaWalker(schema, _Visitor()).walk(schema, existing, submitted)
+    Turns a flat template into the shape ``_SchemaWalker`` expects so the
+    legacy path can reuse the shared walker and visitor instead of its own
+    ``_recursive`` loop: every template leaf becomes a property carrying
+    the template value as its ``default``, nested dicts become object
+    properties, and lists whose first entry is a dict become
+    array-of-objects properties (using the first item as the item schema,
+    exactly as the legacy loop did).
+    """
+    properties: dict[str, Any] = {}
+    for key, tval in template.items():
+        if isinstance(tval, dict):
+            properties[key] = {
+                "type": "object",
+                "properties": _flat_template_schema(tval)["properties"],
+            }
+        elif isinstance(tval, list) and tval and isinstance(tval[0], dict):
+            properties[key] = {
+                "type": "array",
+                "default": tval,
+                "items": {
+                    "type": "object",
+                    "properties": _flat_template_schema(tval[0])["properties"],
+                },
+            }
+        else:
+            properties[key] = {"default": tval}
+    return {"type": "object", "properties": properties}
 
 
 def _merge_config_flat(
@@ -582,53 +668,17 @@ def _merge_config_flat(
 ) -> dict[str, Any]:
     """Deep-merge for legacy flat-dict templates (no ``"properties"`` key).
 
-    Iterates *template* keys directly, recurses into nested dicts, and
-    merges array-of-objects lists when the template leaf is a list of dicts.
-    No secret-sentinel handling — that heuristic has been deleted.
+    The template is first synthesised into a JSON-Schema-shaped dict
+    (``_flat_template_schema``) so it can reuse ``_SchemaWalker`` and the
+    shared ``"flat"`` visitor, instead of maintaining a parallel
+    ``_recursive`` loop.  No secret-sentinel handling — that heuristic has
+    been deleted.
     """
-
-    def _recursive(
-        i_template: dict[str, Any],
-        i_existing: dict[str, Any],
-        i_submitted: dict[str, Any],
-    ) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, tval in i_template.items():
-            if (
-                isinstance(tval, dict)
-                and isinstance(i_existing.get(key), dict)
-                and isinstance(i_submitted.get(key), dict)
-            ):
-                result[key] = _recursive(tval, i_existing[key], i_submitted[key])
-            elif isinstance(tval, list) and tval and isinstance(tval[0], dict):
-                item_template = tval[0]
-                submitted_list = i_submitted[key]
-                raw_existing = i_existing.get(key)
-                existing_list: list[dict[str, Any]] = (
-                    raw_existing if isinstance(raw_existing, list) else []
-                )
-                merged_items: list[dict[str, Any]] = []
-                for i, sitem in enumerate(submitted_list):
-                    if isinstance(sitem, dict):
-                        eitem = (
-                            existing_list[i]
-                            if i < len(existing_list)
-                            and isinstance(existing_list[i], dict)
-                            else {}
-                        )
-                        merged_items.append(_recursive(item_template, eitem, sitem))
-                    else:
-                        merged_items.append(sitem)
-                result[key] = merged_items
-            elif key in i_submitted:
-                result[key] = i_submitted[key]
-            elif prefer_existing_for_unset and key in i_existing:
-                result[key] = i_existing[key]
-            else:
-                result[key] = tval
-        return result
-
-    return _recursive(template, existing, submitted)
+    pseudo_schema = _flat_template_schema(template)
+    return _SchemaWalker(
+        pseudo_schema,
+        _SchemaVisitor("flat", prefer_existing_for_unset=prefer_existing_for_unset),
+    ).walk(pseudo_schema, existing, submitted)
 
 
 # ---------------------------------------------------------------------------
@@ -699,67 +749,9 @@ def _restore_secrets_from_current(
     if not _is_json_schema(schema):
         return restored
 
-    class _Visitor:
-        def secret(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_restored, i_current) = value_dicts
-            if key in i_current:
-                return i_current[key]
-            if key in i_restored:
-                return i_restored[key]
-            return _SchemaWalker.SKIP
-
-        def array(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            resolved_items: dict[str, Any] | None,
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_restored, i_current) = value_dicts
-            r_list = i_restored.get(key)
-            c_list = i_current.get(key)
-            if (
-                isinstance(resolved_items, dict)
-                and resolved_items.get("type") == "object"
-                and isinstance(r_list, list)
-                and isinstance(c_list, list)
-            ):
-                n = min(len(r_list), len(c_list))
-                merged_items: list[Any] = []
-                for i in range(n):
-                    if isinstance(r_list[i], dict) and isinstance(c_list[i], dict):
-                        merged_items.append(walk(resolved_items, r_list[i], c_list[i]))
-                    else:
-                        merged_items.append(r_list[i])
-                # Preserve extra items from restored that extend beyond
-                # current (the original in-place mutation left the tail
-                # of r_list untouched).
-                merged_items.extend(r_list[n:])
-                return merged_items
-            if key in i_restored:
-                return i_restored[key]
-            return _SchemaWalker.SKIP
-
-        def scalar(
-            self,
-            key: str,
-            resolved: dict[str, Any],
-            value_dicts: tuple[dict[str, Any], ...],
-            walk: Any,
-        ) -> Any:
-            (i_restored, _i_current) = value_dicts
-            if key in i_restored:
-                return i_restored[key]
-            return _SchemaWalker.SKIP
-
-    return _SchemaWalker(schema, _Visitor()).walk(schema, restored, current)
+    return _SchemaWalker(schema, _SchemaVisitor("restore")).walk(
+        schema, restored, current
+    )
 
 
 # ---------------------------------------------------------------------------
