@@ -42,6 +42,12 @@ dev = [
     # vulture: dead-code detection (CI gate). Findings that are false
     # positives are recorded in vulture_whitelist.py.
     "vulture>=2.14",
+    # bandit: security SAST (CI gate), previously an unpinned `uv run --with`
+    # ad-hoc install; version-stabilised via the lockfile like ruff/mypy.
+    "bandit[toml]>=1.8.3",
+    # deptry: dependency hygiene (CI gate), previously an unpinned
+    # `uv run --with` ad-hoc install; version-stabilised via the lockfile.
+    "deptry>=0.23.0",
     "robotsix-modules @ git+https://github.com/damien-robotsix/robotsix-modules.git@39a1d024f7656de661779c594c2b07bb84162023",
 ]
 docs = [
@@ -51,6 +57,12 @@ docs = [
 
 [tool.uv]
 default-groups = ["dev"]
+# Enforce a minimum uv for uv sync/lock across the Docker build (0.12.21) and
+# CI (setup-uv installs latest). The shared workflows (Security scan,
+# docker-pr-scan) run their own pinned uv (default 0.12.5, see
+# .github/workflows/pin-bump-sweep.yml) — the pin must not exceed that
+# default or `uv sync` fails on them; fleet standard is >=0.12.5.
+required-version = ">=0.12.5"
 
 [project.scripts]
 robotsix-lifecycle = "robotsix_central_deploy.lifecycle.cli:main"

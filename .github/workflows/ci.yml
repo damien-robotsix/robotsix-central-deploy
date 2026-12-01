@@ -99,7 +99,9 @@ jobs:
       - name: deptry (dependency hygiene)
         env:
           UV_PROJECT_ENVIRONMENT: system
-        run: uv run --with deptry deptry .
+        # deptry>=0.23.0 — pinned in the dev dependency group (pyproject.toml),
+        # version-stabilised via uv.lock; previously an unpinned ad-hoc install.
+        run: uv run deptry .
 
       - name: Dependency audit (CVE scan)
         env:
@@ -151,7 +153,9 @@ jobs:
       - name: Bandit (security SAST)
         env:
           UV_PROJECT_ENVIRONMENT: system
-        run: uv run --with 'bandit[toml]' bandit -c pyproject.toml -r src/ --severity-level medium
+        # bandit[toml]>=1.8.3 — pinned in the dev dependency group (pyproject.toml),
+        # version-stabilised via uv.lock; previously an unpinned ad-hoc install.
+        run: uv run bandit -c pyproject.toml -r src/ --severity-level medium
 
   test:
     # Must stay byte-identical to the job id: branch protection on main
