@@ -13,7 +13,7 @@ repos:
       - id: trailing-whitespace
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.9
+    rev: v0.17.6
     hooks:
       - id: ruff
       - id: ruff-format
@@ -29,7 +29,7 @@ repos:
       - id: hadolint-docker
 
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.23.3
+    rev: v0.24.2
     hooks:
       - id: markdownlint-cli2
         args: ["#fix"]
@@ -41,7 +41,7 @@ repos:
         args: ["--ignore-words-list", "hist,ist,te,nd,vas,unparseable", "--skip", "*.lock,uv.lock,*.css,*.map,*.min.*,.git/,node_modules/,site/,vendor/"]
 
   - repo: https://github.com/damien-robotsix/robotsix-standards
-    rev: v0.10.0
+    rev: v0.11.0
     hooks:
       - id: check-secret-str
 
