@@ -42,6 +42,8 @@
 
 ::: robotsix_central_deploy.lifecycle.routers.chat_github_pulls
 
+::: robotsix_central_deploy.lifecycle.routers.chat_github_pull_reviews
+
 ::: robotsix_central_deploy.lifecycle.routers.chat_github_actions
 
 ::: robotsix_central_deploy.lifecycle.routers.chat_github_branches
