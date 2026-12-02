@@ -44,6 +44,7 @@ from .routers.chat import router as chat_router
 from .routers.chat_github_actions import router as chat_github_actions_router
 from .routers.chat_github_branches import router as chat_github_branches_router
 from .routers.chat_github_pages import router as chat_github_pages_router
+from .routers.chat_github_pull_reviews import router as chat_github_pull_reviews_router
 from .routers.chat_github_pulls import router as chat_github_pulls_router
 from .routers.chat_github_repos import router as chat_github_repos_router
 from .routers.chat_github_security import router as chat_github_security_router
@@ -145,6 +146,7 @@ app.include_router(onboard_router)
 app.include_router(claude_auth_router)
 app.include_router(chat_router)
 app.include_router(chat_github_actions_router)
+app.include_router(chat_github_pull_reviews_router)
 app.include_router(chat_github_pulls_router)
 app.include_router(chat_github_repos_router)
 app.include_router(chat_github_pages_router)
