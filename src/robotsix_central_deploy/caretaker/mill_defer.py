@@ -11,9 +11,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+
+from robotsix_http import RetryClient
 
 from ..lifecycle.deploy_lock import get_deploy_lock_info
 from .mill_client import MillClient
@@ -50,16 +52,18 @@ class MillDeferral:
     def __init__(
         self,
         *,
-        settings_store,
-        store,
-        component_config_store,
-        registry,
-        http_client,
-        backend,
-        deploy_history_store,
-        env_store,
-        resolve_self_identity,
-        append_local,
+        settings_store: SystemSettingsStore,
+        store: ServiceStore,
+        component_config_store: ComponentConfigStore,
+        registry: ComponentRegistry,
+        http_client: RetryClient,
+        backend: ExecutionBackend,
+        deploy_history_store: DeployHistoryStore,
+        env_store: EnvStore,
+        resolve_self_identity: Callable[
+            [], Awaitable[tuple[SelfInspect | None, str, bool]]
+        ],
+        append_local: Callable[[CaretakerFinding], None],
     ) -> None:
         """Initialise the mill deferral collaborator.
 
@@ -86,7 +90,7 @@ class MillDeferral:
         self._deploy_history_store: DeployHistoryStore = deploy_history_store
         self._env_store: EnvStore = env_store
         self._resolve_self_identity: Callable[
-            [], tuple[SelfInspect | None, str, bool]
+            [], Awaitable[tuple[SelfInspect | None, str, bool]]
         ] = resolve_self_identity
         self._append_local: Callable[[CaretakerFinding], None] = append_local
 

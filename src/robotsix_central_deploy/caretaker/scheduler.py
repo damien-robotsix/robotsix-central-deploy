@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..registry.deploy_history_store import DeployHistoryStore
     from ..registry.env_store import EnvStore
     from ..registry.loader import ComponentRegistry
-    from ..registry.settings_store import SystemSettingsStore
+    from ..registry.settings_store import SystemSettings, SystemSettingsStore
     from .volume_audit.scheduler import VolumeAuditScheduler
 
 logger = logging.getLogger(__name__)
@@ -371,25 +371,25 @@ class CaretakerScheduler:
         return self_info, self_container_name, self_identity_known
 
     @property
-    def _http_client(self):
+    def _http_client(self) -> RetryClient:
         return self._mill_deferral._http_client
 
     @_http_client.setter
-    def _http_client(self, value):
+    def _http_client(self, value: RetryClient) -> None:
         self._mill_deferral._http_client = value
 
     @property
-    def _mill_deferred_since(self):
+    def _mill_deferred_since(self) -> float | None:
         return self._mill_deferral.deferred_since
 
     @_mill_deferred_since.setter
-    def _mill_deferred_since(self, value):
+    def _mill_deferred_since(self, value: float | None) -> None:
         self._mill_deferral.deferred_since = value
 
-    async def recheck_deferred_mill(self):
+    async def recheck_deferred_mill(self) -> list[CaretakerFinding] | None:
         return await self._mill_deferral.recheck()
 
-    async def _evaluate_mill_busy(self, settings):
+    async def _evaluate_mill_busy(self, settings: SystemSettings) -> dict[str, str]:
         return await self._mill_deferral.evaluate_busy(settings)
 
     async def _maybe_trigger_self_update(
@@ -561,7 +561,7 @@ class CaretakerScheduler:
             ),
         }
 
-    async def _wait_for_next_pass(self, interval):
+    async def _wait_for_next_pass(self, interval: float) -> None:
         await self._mill_deferral.sleep_for_next_pass(interval)
 
     async def loop(self) -> None:
