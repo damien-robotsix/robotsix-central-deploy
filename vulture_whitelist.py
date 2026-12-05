@@ -120,6 +120,11 @@ _.revoked_count  # unused method (src/robotsix_central_deploy/lifecycle/token_st
 # ===========================================================================
 _.from_yaml  # unused method (src/robotsix_central_deploy/registry/loader.py:28)
 _ = get_request_id  # unused function (src/robotsix_central_deploy/lifecycle/request_id_middleware.py:38) — public correlation-id accessor, read by tests
+# CaretakerScheduler -> MillDeferral shim methods — keep the scheduler's
+# original test-facing surface (tests/caretaker/test_scheduler.py calls them
+# directly) while the loop drives the collaborator directly.
+_.recheck_deferred_mill  # unused method (src/robotsix_central_deploy/caretaker/scheduler.py:389) — exercised by tests/caretaker/test_scheduler.py
+_._evaluate_mill_busy  # unused method (src/robotsix_central_deploy/caretaker/scheduler.py:392) — exercised by tests/caretaker/test_scheduler.py
 
 # ===========================================================================
 # Hashing / serialisation utilities — called by config-drift detection

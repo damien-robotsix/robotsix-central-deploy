@@ -134,6 +134,8 @@
 
 ::: robotsix_central_deploy.caretaker.mill_client
 
+::: robotsix_central_deploy.caretaker.mill_defer
+
 ::: robotsix_central_deploy.caretaker.models
 
 ::: robotsix_central_deploy.caretaker.phases
