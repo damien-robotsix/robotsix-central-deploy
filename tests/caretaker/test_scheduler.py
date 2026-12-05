@@ -1036,7 +1036,7 @@ class TestDeferredMillRecheck:
     ):
         """A deferred mill that goes idle deploys after one recheck slice,
         while the full pass still waits its 4 h interval."""
-        from robotsix_central_deploy.caretaker import scheduler as sched_mod
+        from robotsix_central_deploy.caretaker import mill_defer as mill_defer_mod
 
         scheduler, _record, backend = await self._setup(
             scheduler_fixtures, recheck_minutes=10
@@ -1052,8 +1052,8 @@ class TestDeferredMillRecheck:
             sleeps.append(seconds)
             clock[0] += seconds
 
-        monkeypatch.setattr(sched_mod.time, "monotonic", lambda: clock[0])
-        monkeypatch.setattr(sched_mod.asyncio, "sleep", _fake_sleep)
+        monkeypatch.setattr(mill_defer_mod.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(mill_defer_mod.asyncio, "sleep", _fake_sleep)
 
         await scheduler._wait_for_next_pass(4 * 3600)
 
@@ -1071,7 +1071,7 @@ class TestDeferredMillRecheck:
         """Pass at T finds nothing pending; the update is flagged later and
         the mill is idle — it deploys within one recheck interval of the
         flag, without a second full pass."""
-        from robotsix_central_deploy.caretaker import scheduler as sched_mod
+        from robotsix_central_deploy.caretaker import mill_defer as mill_defer_mod
 
         scheduler, record, backend = await self._setup(
             scheduler_fixtures, recheck_minutes=10
@@ -1090,8 +1090,8 @@ class TestDeferredMillRecheck:
             if clock[0] == 3600:  # update published at T+1h
                 record.update_available = True
 
-        monkeypatch.setattr(sched_mod.time, "monotonic", lambda: clock[0])
-        monkeypatch.setattr(sched_mod.asyncio, "sleep", _fake_sleep)
+        monkeypatch.setattr(mill_defer_mod.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(mill_defer_mod.asyncio, "sleep", _fake_sleep)
         run_once = AsyncMock()
         monkeypatch.setattr(scheduler, "run_once", run_once)
 
@@ -1109,7 +1109,7 @@ class TestDeferredMillRecheck:
     async def test_wait_no_deploy_without_pending_update(
         self, scheduler_fixtures, monkeypatch
     ):
-        from robotsix_central_deploy.caretaker import scheduler as sched_mod
+        from robotsix_central_deploy.caretaker import mill_defer as mill_defer_mod
 
         scheduler, record, backend = await self._setup(scheduler_fixtures)
         record.update_available = False
@@ -1118,8 +1118,8 @@ class TestDeferredMillRecheck:
         async def _fake_sleep(seconds):
             clock[0] += seconds
 
-        monkeypatch.setattr(sched_mod.time, "monotonic", lambda: clock[0])
-        monkeypatch.setattr(sched_mod.asyncio, "sleep", _fake_sleep)
+        monkeypatch.setattr(mill_defer_mod.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(mill_defer_mod.asyncio, "sleep", _fake_sleep)
 
         await scheduler._wait_for_next_pass(4 * 3600)
 
@@ -1131,7 +1131,7 @@ class TestDeferredMillRecheck:
     async def test_wait_single_sleep_without_mill(
         self, scheduler_fixtures, monkeypatch
     ):
-        from robotsix_central_deploy.caretaker import scheduler as sched_mod
+        from robotsix_central_deploy.caretaker import mill_defer as mill_defer_mod
         from robotsix_central_deploy.registry.settings_store import SystemSettings
 
         scheduler, _record, backend = await self._setup(scheduler_fixtures)
@@ -1143,7 +1143,7 @@ class TestDeferredMillRecheck:
         async def _fake_sleep(seconds):
             sleeps.append(seconds)
 
-        monkeypatch.setattr(sched_mod.asyncio, "sleep", _fake_sleep)
+        monkeypatch.setattr(mill_defer_mod.asyncio, "sleep", _fake_sleep)
 
         await scheduler._wait_for_next_pass(4 * 3600)
 

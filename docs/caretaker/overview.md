@@ -34,7 +34,12 @@ CaretakerScheduler.loop()  (scheduler.py)
 - **`scheduler.py`** — `CaretakerScheduler`: long-running async orchestrator
   that reads settings each iteration, sleeps the configured interval, and
   invokes all three phases via `run_once()`. Exposes `get_status()` for the
-  API endpoint.
+  API endpoint. Delegates the deferred-mill / recheck state machine to
+  `mill_defer.py`.
+- **`mill_defer.py`** — `MillDeferral`: owns the deferred-mill / recheck
+  state machine — the deferred-since / last-recheck / attempted-digest
+  fields, the bounded busy→drain→force probe, the short-cadence recheck
+  deploy, and the sliced wait between full passes.
 - **`phases.py`** — Three independent async phase functions:
   `phase_update()` (deploy updated images, auto-prune), `phase_health()`
   (Docker health probe), `phase_volumes()` (volume audit, orphan detection,
