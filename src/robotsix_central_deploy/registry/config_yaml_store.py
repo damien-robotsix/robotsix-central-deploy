@@ -35,6 +35,14 @@ class ConfigYamlStore(JsonFileStore):
     """
 
     async def get_template(self, name: str) -> dict[str, Any] | None:
+        """Return the stored config.json template for *name*, or None if no entry exists.
+
+        Returns:
+            dict[str, Any] | None: the parsed ``template`` slot of the entry for
+                *name*, or ``None`` if no entry exists. Only the template is
+                read — the stored ``current`` config values are deliberately not
+                returned (this store is template-only).
+        """
         data = await self._load()
         entry: dict[str, Any] | None = data.get(name)
         if entry is None:

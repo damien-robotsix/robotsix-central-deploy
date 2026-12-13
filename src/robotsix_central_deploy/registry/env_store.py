@@ -42,6 +42,16 @@ class EnvStore(JsonFileStore):
         self._key_manager = key_manager
 
     async def get(self, name: str) -> ComponentEnvConfig:
+        """Return the component env config for *name*, or an empty ComponentEnvConfig if none exists.
+
+        Returns:
+            ComponentEnvConfig: the stored entry for *name* if present,
+                otherwise an empty ``ComponentEnvConfig()`` (a silent default,
+                not an error). Secrets are not decrypted here — any
+                ``secret_tokens`` in the returned config remain
+                Fernet-ciphertext that the caller must resolve via the
+                scope-aware credential path.
+        """
         data = await self._load()
         entry = data.get(name)
         if entry is None:
