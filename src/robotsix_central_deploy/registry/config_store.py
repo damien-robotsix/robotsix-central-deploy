@@ -80,6 +80,13 @@ class ComponentConfigStore:
         self._save(configs)
 
     async def delete(self, id: str) -> bool:
+        """Delete the stored ComponentConfig for *id* under the store lock; return True if an entry was removed, False if none existed.
+
+        Returns:
+            bool: ``True`` if the entry existed and was removed, ``False`` if
+                *id* was absent (a silent no-op, not an error). Writes are
+                serialised under the lock shared with ``put``.
+        """
         async with self._lock:
             configs = self._load()
             if id not in configs:
