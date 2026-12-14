@@ -18,11 +18,11 @@ dependencies = [
     "PyGithub>=2.9.0",
     "asgi-csrf>=0.11",
     "secure>=2.0",
-    "robotsix-config @ git+https://github.com/damien-robotsix/robotsix-config.git@bed0a5b3a7b77f01bd4a16a4e6753dc92982e8f9",
-    "robotsix-github-auth @ git+https://github.com/damien-robotsix/robotsix-github-auth.git@e6214c41fd743120aa987bacb4e9b2bc88e73943",
-    "robotsix-http @ git+https://github.com/damien-robotsix/robotsix-http.git@c57947232685f4e4798a61e2bc53d747d3dbc75d",
-    "robotsix-ui @ git+https://github.com/damien-robotsix/robotsix-ui.git@b2bdbf5082c208162f31480442487dab3772c518",
-    "robotsix-llmio @ git+https://github.com/damien-robotsix/robotsix-llmio.git@d82bf43a4de36acf5b8ef3ce9442c5cf9a6621c9",
+    "robotsix-config @ git+https://github.com/damien-robotsix/robotsix-config.git@287c1dada715dc769eca3402ac27f7def705c200",
+    "robotsix-github-auth @ git+https://github.com/damien-robotsix/robotsix-github-auth.git@b7d8b89dcda81ce297f9fc77cd3e69c38a67d4ee",
+    "robotsix-http @ git+https://github.com/damien-robotsix/robotsix-http.git@b43d0b447dbcdf27770bf17590f59bf98948268d",
+    "robotsix-ui @ git+https://github.com/damien-robotsix/robotsix-ui.git@03970701ae048f9ba0172b7cfb432b3ffcc2aee6",
+    "robotsix-llmio @ git+https://github.com/damien-robotsix/robotsix-llmio.git@1b5dc1166e9a0fa01b4acfe5ee442643308024cc",
 ]
 
 # Dev tooling as a PEP 735 dependency-group (the fleet convention), pulled
@@ -42,7 +42,7 @@ dev = [
     # vulture: dead-code detection (CI gate). Findings that are false
     # positives are recorded in vulture_whitelist.py.
     "vulture>=2.14",
-    "robotsix-modules @ git+https://github.com/damien-robotsix/robotsix-modules.git@39a1d024f7656de661779c594c2b07bb84162023",
+    "robotsix-modules @ git+https://github.com/damien-robotsix/robotsix-modules.git@493948c411936e2694e923eaaeafb60b99fe2638",
 ]
 docs = [
     "mkdocs-material>=9.7.7",
