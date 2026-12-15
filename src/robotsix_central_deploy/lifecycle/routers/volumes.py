@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
@@ -135,6 +136,39 @@ async def prune_orphan_volumes(
     )
 
 
+async def _browse_volume[T](
+    *,
+    name: str,
+    path: str,
+    component_config_store: ComponentConfigStore,
+    make_coro: Callable[[str], Awaitable[T]],
+    not_dir_status: int,
+    not_dir_detail: Callable[[str, str], str],
+) -> T:
+    """Validate a volume-browsing request and run the backend call.
+
+    Shared error mapping for the volume browser endpoints: asserts the volume is
+    browsable, sanitizes ``path``, runs the backend coroutine, and maps
+    ``NotImplementedError`` (backend without browsing support) to 501. The
+    endpoint supplies ``not_dir_status`` / ``not_dir_detail`` for the
+    not-a-directory case (``NotADirectoryError`` / ``IsADirectoryError``).
+    """
+    _assert_volume_browsable(name, component_config_store)
+    rel = _validate_volume_path(path)
+    try:
+        return await make_coro(rel)
+    except NotImplementedError:
+        raise HTTPException(
+            status_code=501,
+            detail="Volume browsing not supported by this backend",
+        )
+    except (NotADirectoryError, IsADirectoryError):
+        raise HTTPException(
+            status_code=not_dir_status,
+            detail=not_dir_detail(name, rel),
+        )
+
+
 @router.get(
     "/volumes/{name}/ls",
     response_model=VolumeListResponse,
@@ -152,20 +186,16 @@ async def list_volume_files(
     Only volumes declared in at least one component's ``named_volumes`` are
     browsable.  ``path`` defaults to the volume root.
     """
-    _assert_volume_browsable(name, component_config_store)
-    rel = _validate_volume_path(path)
-    try:
-        entries_raw = await backend.list_volume_dir(name, rel)
-    except NotImplementedError:
-        raise HTTPException(
-            status_code=501,
-            detail="Volume browsing not supported by this backend",
-        )
-    except NotADirectoryError:
-        raise HTTPException(
-            status_code=404,
-            detail=f"'{rel or '/'}' is not a directory in volume '{name}'",
-        )
+    entries_raw = await _browse_volume(
+        name=name,
+        path=path,
+        component_config_store=component_config_store,
+        make_coro=lambda rel: backend.list_volume_dir(name, rel),
+        not_dir_status=404,
+        not_dir_detail=lambda name, rel: (
+            f"'{rel or '/'}' is not a directory in volume '{name}'"
+        ),
+    )
     return VolumeListResponse(entries=[VolumeEntry(**e) for e in entries_raw])
 
 
@@ -186,23 +216,17 @@ async def cat_volume_file(
     Files larger than ``VOLUME_CAT_MAX_BYTES`` are truncated (``truncated=True``).
     Binary files (NUL byte or non-UTF-8) return ``binary=True`` and ``content=null``.
     """
-    _assert_volume_browsable(name, component_config_store)
-    rel = _validate_volume_path(path)
-    try:
-        result = await backend.read_volume_file(name, rel, VOLUME_CAT_MAX_BYTES)
-    except NotImplementedError:
-        raise HTTPException(
-            status_code=501,
-            detail="Volume browsing not supported by this backend",
-        )
-    except IsADirectoryError:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"'{rel or '/'}' is a directory — list it with "
-                f"GET /volumes/{name}/ls?path={rel}"
-            ),
-        )
+    result = await _browse_volume(
+        name=name,
+        path=path,
+        component_config_store=component_config_store,
+        make_coro=lambda rel: backend.read_volume_file(name, rel, VOLUME_CAT_MAX_BYTES),
+        not_dir_status=400,
+        not_dir_detail=lambda name, rel: (
+            f"'{rel or '/'}' is a directory — list it with "
+            f"GET /volumes/{name}/ls?path={rel}"
+        ),
+    )
     return VolumeFileResponse(**result)
 
 
