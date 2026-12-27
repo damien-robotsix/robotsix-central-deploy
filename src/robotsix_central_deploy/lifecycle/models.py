@@ -205,6 +205,12 @@ class ServiceRecord:
         )
 
     def to_list_item(self) -> ServiceListItem:
+        """Return a compact list-item view of this service record for list/aggregate endpoints.
+
+        Returns:
+            The constructed ``ServiceListItem`` carrying name, state, update_available, and
+            component_id.
+        """
         return ServiceListItem(
             name=self.name,
             state=self.state,
