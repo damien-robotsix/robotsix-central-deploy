@@ -169,6 +169,38 @@ async def _current_config_values(
     return await read_component_config(backend, component_config_store.get(name))
 
 
+async def _load_current_config(
+    name: str,
+    config_yaml_store: ConfigYamlStore,
+    component_config_store: ComponentConfigStore,
+    backend: ExecutionBackend,
+    request: Request,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load the config schema template and current values for *name*.
+
+    Returns ``(template, current_raw)``.  Raises 404 when the component has
+    no config schema.  When the component has no config file yet, falls back
+    to the template defaults (a falsiness test, because
+    :func:`read_component_config` returns ``{}`` where the old store returned
+    ``None`` — identity alone would miss the empty dict).
+    """
+    template = await config_yaml_store.get_template(name)
+    if template is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No config schema for component '{name}'",
+        )
+    current_raw = await _current_config_values(
+        name, component_config_store, backend, request
+    )
+    if not current_raw:
+        # A component with no config file yet shows the template defaults.
+        # read_component_config returns {} where the old store returned None,
+        # so this must test falsiness, not identity.
+        current_raw = _merge_config(template, {}, {})
+    return template, current_raw
+
+
 @router.get(
     "/services/{name}/config",
     response_model=ConfigResponse,
@@ -196,20 +228,9 @@ async def get_service_config(
     panel).
     """
     await _get_or_create_record(name, store)
-    template = await config_yaml_store.get_template(name)
-    if template is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No config schema for component '{name}'",
-        )
-    current_raw = await _current_config_values(
-        name, component_config_store, backend, request
+    template, current_raw = await _load_current_config(
+        name, config_yaml_store, component_config_store, backend, request
     )
-    if not current_raw:
-        # A component with no config file yet shows the template defaults.
-        # read_component_config returns {} where the old store returned None,
-        # so this must test falsiness, not identity.
-        current_raw = _merge_config(template, {}, {})
     current_masked = _mask_secrets(template, current_raw)
     comp_cfg = component_config_store.get(name)
 
@@ -285,20 +306,9 @@ async def export_service_config(
             detail="Config export is restricted to localhost.",
         )
 
-    template = await config_yaml_store.get_template(name)
-    if template is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No config schema for component '{name}'",
-        )
-    current_raw = await _current_config_values(
-        name, component_config_store, backend, request
+    _, current_raw = await _load_current_config(
+        name, config_yaml_store, component_config_store, backend, request
     )
-    if not current_raw:
-        # A component with no config file yet shows the template defaults.
-        # read_component_config returns {} where the old store returned None,
-        # so this must test falsiness, not identity.
-        current_raw = _merge_config(template, {}, {})
 
     logger.info(
         "Config export for component '%s' from %s",
